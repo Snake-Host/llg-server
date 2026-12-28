@@ -6,8 +6,8 @@ set -euo pipefail
 
 SESSION=udpspeeder
 SPEEDERV2=/usr/local/bin/speederv2
-WG_TARGET=10.42.42.42:33819
-MTU=1480
+WG_TARGET=10.42.42.42:51820
+MTU=1400
 TMUX_CMD=(tmux -f /etc/tmux.conf)
 
 # tier:listen_port:fec_a:fec_b
