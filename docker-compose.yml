@@ -107,10 +107,10 @@ services:
       - --store_container_labels=false
       - --enable_metrics=cpu,memory,network
     volumes:
-      - /:/rootfs:ro
+      - /proc:/rootfs/proc:ro
+      - /var/lib/containers/storage/overlay-containers:/rootfs/var/lib/containers/storage/overlay-containers:ro
       - /sys:/sys:ro
       - /sys/fs/cgroup:/sys/fs/cgroup:ro
-      - /var/lib/containers:/var/lib/containers:ro
       - /run/podman:/run/podman:ro
     networks:
       - monitoring

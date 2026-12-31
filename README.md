@@ -84,7 +84,7 @@ The stack includes provisioned Grafana dashboards in the **LLG** folder:
 
 Host and container essential metrics (CPU, RAM, NET, load) are scraped every **1s**; all other host/container metrics are scraped every **60s**. Prometheus retains **35 days** of history: current-month per-client totals remain available, but older months are not retained.
 
-Resource notes on the current 1-vCPU / 1 GB VPS: the monitoring containers use roughly Prometheus ~80 MB, Grafana ~200 MB, cAdvisor fast/slow ~25/15 MB, node_exporter ~8 MB, leaving ~170 MB available memory; expect roughly 1.5–2 GB of Prometheus disk for 35 days of 1s/60s metrics (17 GB free). Watch memory headroom if adding more containers or Grafana load.
+Resource notes on the current 1-vCPU / 1 GB VPS: the monitoring containers use roughly Prometheus ~50–80 MB, Grafana ~170–220 MB, cAdvisor fast/slow ~33/14 MB, node_exporter ~8 MB, leaving ~200–240 MB available memory; expect roughly 1.5–2 GB of Prometheus disk for 35 days of 1s/60s metrics (17 GB free). Watch memory headroom if adding more containers or Grafana load.
 
 1. **Enable wg-easy metrics.** In the wg-easy Admin Panel, go to **General → Metrics**, enable **JSON metrics**, and set the **Bearer Password** to the same value as `WG_EASY_METRICS_TOKEN` in `.env`. (Prometheus text-format metrics are not needed.)
 2. **Configure secrets.** Copy the tracked template and set the token and Grafana admin credentials:
