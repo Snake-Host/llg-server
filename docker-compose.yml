@@ -84,7 +84,9 @@ services:
     image: docker.io/prom/node-exporter:v1.13.1
     container_name: llg-node-exporter
     restart: unless-stopped
+    network_mode: host
     command:
+      - --web.listen-address=10.89.2.1:9100
       - --path.rootfs=/host
       - --path.procfs=/host/proc
       - --path.sysfs=/host/sys
@@ -92,8 +94,6 @@ services:
       - /proc:/host/proc:ro
       - /sys:/host/sys:ro
       - /:/host:ro,rslave
-    networks:
-      - monitoring
 
   cadvisor:
     image: ghcr.io/google/cadvisor:v0.62.0
@@ -105,6 +105,27 @@ services:
       - --podman=unix:///run/podman/podman.sock
       - --docker_only=true
       - --store_container_labels=false
+      - --enable_metrics=cpu,memory,network
+    volumes:
+      - /:/rootfs:ro
+      - /sys:/sys:ro
+      - /sys/fs/cgroup:/sys/fs/cgroup:ro
+      - /var/lib/containers:/var/lib/containers:ro
+      - /run/podman:/run/podman:ro
+    networks:
+      - monitoring
+
+  cadvisor-slow:
+    image: ghcr.io/google/cadvisor:v0.62.0
+    container_name: llg-cadvisor-slow
+    restart: unless-stopped
+    command:
+      - --housekeeping_interval=60s
+      - --allow_dynamic_housekeeping=false
+      - --podman=unix:///run/podman/podman.sock
+      - --docker_only=true
+      - --store_container_labels=false
+      - --enable_metrics=app,cpuLoad,disk,diskIO,oom_event,percpu,perf_event,pressure
     volumes:
       - /:/rootfs:ro
       - /sys:/sys:ro
@@ -153,6 +174,11 @@ networks:
     external: true
   monitoring:
     driver: bridge
+    ipam:
+      driver: default
+      config:
+        - subnet: 10.89.2.0/24
+          gateway: 10.89.2.1
   wg:
     driver: bridge
     enable_ipv6: true

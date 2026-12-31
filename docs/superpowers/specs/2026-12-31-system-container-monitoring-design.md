@@ -123,6 +123,13 @@ Prometheus command changes retention from 400d to `35d`.
   `--housekeeping_interval=1s`, `--allow_dynamic_housekeeping=false`,
   `--podman=unix:///run/podman/podman.sock`.
 - Both restart unless-stopped and join only the `monitoring` network.
+- Implementation amendment after live verification: `node-exporter` runs in the
+  host network namespace (host `netdev` counters require it) but listens only on
+  the fixed `monitoring` bridge gateway `10.89.2.1:9100`; Prometheus targets
+  that address. `cAdvisor` is split into a fast `cadvisor` instance (only
+  `cpu,memory,network`, 1s housekeeping) and a slow `cadvisor-slow` instance
+  (remaining metric groups, 60s housekeeping) to keep 1s scrapes reliable and
+  avoid filesystem-scan stalls.
 
 ### Grafana dashboards
 
