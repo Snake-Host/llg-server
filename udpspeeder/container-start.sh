@@ -9,6 +9,7 @@ SPEEDERV2=/usr/local/bin/speederv2
 WG_TARGET=10.42.42.42:51820
 MTU=1400
 TMUX_CMD=(tmux -f /etc/tmux.conf)
+STATS_DIR=/run/udpspeeder
 
 # tier:listen_port:fec_a:fec_b
 TIERS=(
@@ -22,11 +23,13 @@ TIERS=(
   "T7:33827:1:200"
 )
 
+mkdir -p "$STATS_DIR"
+
 "${TMUX_CMD[@]}" kill-session -t "$SESSION" 2>/dev/null || true
 
 add_window() {
   local name=$1 port=$2 fec=$3
-  local cmd="exec ${SPEEDERV2} -s -l 0.0.0.0:${port} -r ${WG_TARGET} --mode 1 -f ${fec} --disable-obscure --mtu ${MTU}"
+  local cmd="exec ${SPEEDERV2} -s -l 0.0.0.0:${port} -r ${WG_TARGET} --mode 1 -f ${fec} --disable-obscure --mtu ${MTU} --stats-file ${STATS_DIR}/${name}.json"
   if "${TMUX_CMD[@]}" has-session -t "$SESSION" 2>/dev/null; then
     "${TMUX_CMD[@]}" new-window -d -t "$SESSION" -n "$name" "$cmd"
   else

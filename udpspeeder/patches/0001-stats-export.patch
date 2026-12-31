@@ -1,0 +1,287 @@
+diff -ruN a/main.cpp b/main.cpp
+--- a/main.cpp	2026-12-02 15:00:16.000000000 +0100
++++ b/main.cpp	2026-12-31 12:27:09.242195617 +0100
+@@ -55,6 +55,8 @@
+     printf("    --fifo                <string>        use a fifo(named pipe) for sending commands to the running program, so that you\n");
+     printf("                                          can change fec encode parameters dynamically, check readme.md in repository for\n");
+     printf("                                          supported commands.\n");
++    printf("    --stats-file          <string>        server mode only: atomically write per-connection traffic stats snapshots\n");
++    printf("                                          to this path once per second.\n");
+     printf("    -j ,--jitter          jmin:jmax       similar to -j above, but create jitter randomly between jmin and jmax\n");
+     printf("    -i,--interval         imin:imax       similar to -i above, but scatter randomly between imin and imax\n");
+     printf("    -q,--queue-len        <number>        fec queue len, only for mode 0, fec will be performed immediately after queue is full.\n");
+diff -ruN a/makefile b/makefile
+--- a/makefile	2026-12-02 15:00:16.000000000 +0100
++++ b/makefile	2026-12-31 12:27:46.702602455 +0100
+@@ -11,7 +11,7 @@
+ #cc_bcm2708=/home/wangyu/raspberry/tools/arm-bcm2708/gcc-linaro-arm-linux-gnueabihf-raspbian/bin/arm-linux-gnueabihf-g++ 
+ 
+ 
+-SOURCES0=main.cpp log.cpp common.cpp lib/fec.cpp lib/rs.cpp crc32/Crc32.cpp packet.cpp delay_manager.cpp fd_manager.cpp connection.cpp fec_manager.cpp misc.cpp tunnel_client.cpp tunnel_server.cpp
++SOURCES0=main.cpp log.cpp common.cpp lib/fec.cpp lib/rs.cpp crc32/Crc32.cpp packet.cpp delay_manager.cpp fd_manager.cpp connection.cpp fec_manager.cpp misc.cpp stats_export.cpp tunnel_client.cpp tunnel_server.cpp
+ SOURCES=${SOURCES0} my_ev.cpp -isystem libev 
+ NAME=speederv2
+ 
+diff -ruN a/misc.cpp b/misc.cpp
+--- a/misc.cpp	2026-12-02 15:00:16.000000000 +0100
++++ b/misc.cpp	2026-12-31 12:27:09.242147357 +0100
+@@ -6,6 +6,7 @@
+  */
+ 
+ #include "misc.h"
++#include "stats_export.h"
+ 
+ char fifo_file[1000] = "";
+ 
+@@ -574,6 +575,7 @@
+             {"debug-fec-enc", no_argument, 0, 1},
+             {"debug-fec-dec", no_argument, 0, 1},
+             {"fifo", required_argument, 0, 1},
++            {"stats-file", required_argument, 0, 1},
+             {"sub-net", required_argument, 0, 1},
+             {"tun-dev", required_argument, 0, 1},
+             {"tun-mtu", required_argument, 0, 1},
+@@ -816,6 +818,10 @@
+                     sscanf(optarg, "%s", fifo_file);
+ 
+                     mylog(log_info, "fifo_file =%s \n", fifo_file);
++                } else if (strcmp(long_options[option_index].name, "stats-file") == 0) {
++                    sscanf(optarg, "%s", stats_file);
++
++                    mylog(log_info, "stats_file =%s \n", stats_file);
+                 } else if (strcmp(long_options[option_index].name, "keep-reconnect") == 0) {
+                     keep_reconnect = 1;
+                     mylog(log_info, "keep_reconnect enabled\n");
+diff -ruN a/stats_export.cpp b/stats_export.cpp
+--- a/stats_export.cpp	1970-01-01 00:00:00.000000000 +0000
++++ b/stats_export.cpp	2026-12-31 12:27:18.772621151 +0100
+@@ -0,0 +1,186 @@
++/*
++ * stats_export.cpp
++ *
++ * Optional per-connection traffic stats snapshots for server mode.
++ */
++
++#include "stats_export.h"
++#include "misc.h"
++#include "log.h"
++
++#include <string>
++#include <vector>
++#include <algorithm>
++
++char stats_file[1000] = "";
++
++static u64_t stats_timestamp_ms() {
++    struct timeval tv;
++    gettimeofday(&tv, NULL);
++    return (u64_t)tv.tv_sec * 1000llu + (u64_t)tv.tv_usec / 1000llu;
++}
++
++static bool stats_local_endpoint(int fd, std::string &out) {
++    struct sockaddr_storage ss;
++    socklen_t slen = sizeof(ss);
++    memset(&ss, 0, sizeof(ss));
++    if (getsockname(fd, (struct sockaddr *)&ss, &slen) != 0) {
++        return false;
++    }
++    if (ss.ss_family != AF_INET && ss.ss_family != AF_INET6) {
++        return false;
++    }
++    address_t addr;
++    addr.from_sockaddr((struct sockaddr *)&ss, slen);
++    char buf[max_addr_len];
++    addr.to_str(buf);
++    out = buf;
++    return true;
++}
++
++struct stats_connection_t {
++    std::string outer;
++    std::vector<std::string> endpoints;
++    u64_t upload_original;
++    u64_t upload_wire;
++    u64_t download_original;
++    u64_t download_wire;
++};
++
++static bool stats_connection_less(const stats_connection_t &a, const stats_connection_t &b) {
++    return a.outer < b.outer;
++}
++
++int stats_export_write_snapshot(const char *path) {
++    if (path == NULL || path[0] == 0) {
++        return 0;
++    }
++
++    std::vector<stats_connection_t> connections;
++    connections.reserve(conn_manager.mp.size());
++
++    for (unordered_map<address_t, conn_info_t *>::iterator it = conn_manager.mp.begin(); it != conn_manager.mp.end(); it++) {
++        conn_info_t *conn_info = it->second;
++        if (conn_info == NULL) {
++            continue;
++        }
++
++        stats_connection_t entry;
++        char addr_buf[max_addr_len];
++        address_t outer_addr = it->first;
++        outer_addr.to_str(addr_buf);
++        entry.outer = addr_buf;
++
++        for (unordered_map<u32_t, u64_t>::iterator cit = conn_info->conv_manager.s.conv_to_data.begin();
++             cit != conn_info->conv_manager.s.conv_to_data.end(); cit++) {
++            fd64_t fd64 = cit->second;
++            if (!fd_manager.exist(fd64)) {
++                continue;
++            }
++            int fd = fd_manager.to_fd(fd64);
++            std::string endpoint;
++            if (stats_local_endpoint(fd, endpoint)) {
++                entry.endpoints.push_back(endpoint);
++            }
++        }
++        std::sort(entry.endpoints.begin(), entry.endpoints.end());
++
++        const stat_t &stat = conn_info->stat;
++        entry.upload_original = stat.fec_to_normal.output_packet_size;
++        entry.upload_wire = stat.fec_to_normal.input_packet_size;
++        entry.download_original = stat.normal_to_fec.input_packet_size;
++        entry.download_wire = stat.normal_to_fec.output_packet_size;
++        connections.push_back(entry);
++    }
++
++    std::sort(connections.begin(), connections.end(), stats_connection_less);
++
++    std::string json;
++    char buf[512];
++    snprintf(buf, sizeof(buf), "{\n  \"listen_port\": %u,\n  \"timestamp_ms\": %llu,\n  \"connections\": [",
++             (unsigned int)local_addr.get_port(), (unsigned long long)stats_timestamp_ms());
++    json += buf;
++
++    for (size_t i = 0; i < connections.size(); i++) {
++        const stats_connection_t &c = connections[i];
++        if (i != 0) {
++            json += ",";
++        }
++        json += "\n    {\n      \"outer\": \"";
++        json += c.outer;
++        json += "\",\n      \"endpoints\": [";
++        for (size_t j = 0; j < c.endpoints.size(); j++) {
++            if (j != 0) {
++                json += ", ";
++            }
++            json += "\"";
++            json += c.endpoints[j];
++            json += "\"";
++        }
++        json += "],\n";
++        snprintf(buf, sizeof(buf),
++                 "      \"upload\": {\"original_bytes\": %llu, \"wire_bytes\": %llu},\n"
++                 "      \"download\": {\"original_bytes\": %llu, \"wire_bytes\": %llu}\n"
++                 "    }",
++                 (unsigned long long)c.upload_original, (unsigned long long)c.upload_wire,
++                 (unsigned long long)c.download_original, (unsigned long long)c.download_wire);
++        json += buf;
++    }
++    if (!connections.empty()) {
++        json += "\n  ";
++    }
++    json += "]\n}\n";
++
++    std::string tmp_path = std::string(path) + ".tmp";
++    int fd = open(tmp_path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
++    if (fd < 0) {
++        mylog(log_warn, "stats_export: open %s failed: %s\n", tmp_path.c_str(), get_sock_error());
++        return -1;
++    }
++
++    size_t offset = 0;
++    while (offset < json.size()) {
++        ssize_t n = write(fd, json.data() + offset, json.size() - offset);
++        if (n < 0) {
++            if (errno == EINTR) {
++                continue;
++            }
++            mylog(log_warn, "stats_export: write %s failed: %s\n", tmp_path.c_str(), get_sock_error());
++            close(fd);
++            unlink(tmp_path.c_str());
++            return -1;
++        }
++        offset += (size_t)n;
++    }
++
++    if (close(fd) != 0) {
++        mylog(log_warn, "stats_export: close %s failed: %s\n", tmp_path.c_str(), get_sock_error());
++        unlink(tmp_path.c_str());
++        return -1;
++    }
++
++    if (rename(tmp_path.c_str(), path) != 0) {
++        mylog(log_warn, "stats_export: rename %s to %s failed: %s\n", tmp_path.c_str(), path, get_sock_error());
++        unlink(tmp_path.c_str());
++        return -1;
++    }
++
++    return 0;
++}
++
++static void stats_timer_cb(struct ev_loop *loop, struct ev_timer *watcher, int revents) {
++    if (revents & EV_ERROR) {
++        return;
++    }
++    if (stats_file[0] != 0) {
++        stats_export_write_snapshot(stats_file);
++    }
++}
++
++void stats_export_start_timer(struct ev_loop *loop) {
++    static ev_timer timer;
++    ev_init(&timer, stats_timer_cb);
++    ev_timer_set(&timer, 0, 1.0);
++    ev_timer_start(loop, &timer);
++    mylog(log_info, "stats file=%s\n", stats_file);
++}
+diff -ruN a/stats_export.h b/stats_export.h
+--- a/stats_export.h	1970-01-01 00:00:00.000000000 +0000
++++ b/stats_export.h	2026-12-31 12:27:04.171079479 +0100
+@@ -0,0 +1,17 @@
++/*
++ * stats_export.h
++ *
++ * Optional per-connection traffic stats snapshots for server mode.
++ */
++
++#ifndef STATS_EXPORT_H_
++#define STATS_EXPORT_H_
++
++#include "common.h"
++
++extern char stats_file[1000];
++
++void stats_export_start_timer(struct ev_loop *loop);
++int stats_export_write_snapshot(const char *path);
++
++#endif /* STATS_EXPORT_H_ */
+diff -ruN a/tunnel_server.cpp b/tunnel_server.cpp
+--- a/tunnel_server.cpp	2026-12-02 15:00:16.000000000 +0100
++++ b/tunnel_server.cpp	2026-12-31 12:27:09.242238627 +0100
+@@ -6,6 +6,7 @@
+  */
+ 
+ #include "tunnel.h"
++#include "stats_export.h"
+ 
+ static void conn_timer_cb(struct ev_loop *loop, struct ev_timer *watcher, int revents);
+ static void fec_encode_cb(struct ev_loop *loop, struct ev_timer *watcher, int revents);
+@@ -402,6 +403,10 @@
+     ev_init(&prepare_watcher, prepare_cb);
+     ev_prepare_start(loop, &prepare_watcher);
+ 
++    if (stats_file[0] != 0) {
++        stats_export_start_timer(loop);
++    }
++
+     ev_run(loop, 0);
+ 
+     mylog(log_warn, "ev_run returned\n");
