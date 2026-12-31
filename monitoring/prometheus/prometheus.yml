@@ -49,6 +49,11 @@ scrape_configs:
       - source_labels: [__name__]
         regex: 'container_cpu_usage_seconds_total|container_memory_working_set_bytes|container_memory_usage_bytes|container_spec_memory_limit_bytes|container_network_(receive|transmit)_(bytes|packets|errors|packets_dropped)_total'
         action: keep
+      - source_labels: [id]
+        regex: '/machine\.slice/libpod-[0-9a-f]{64}\.scope'
+        action: keep
+      - action: labeldrop
+        regex: 'container_label_.*'
 
   - job_name: cadvisor-slow
     metrics_path: /metrics
@@ -61,3 +66,8 @@ scrape_configs:
       - source_labels: [__name__]
         regex: 'container_cpu_usage_seconds_total|container_memory_working_set_bytes|container_memory_usage_bytes|container_spec_memory_limit_bytes|container_network_(receive|transmit)_(bytes|packets|errors|packets_dropped)_total'
         action: drop
+      - source_labels: [id]
+        regex: '/machine\.slice/libpod-[0-9a-f]{64}\.scope'
+        action: keep
+      - action: labeldrop
+        regex: 'container_label_.*'
