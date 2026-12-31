@@ -1,7 +1,7 @@
 # Per-client network usage monitoring — design
 
 Date: 2026-12-31
-Status: approved approach, awaiting builder check
+Status: approved approach, builder-reviewed
 
 ## Intent
 
@@ -31,13 +31,15 @@ Download means server → client. These must always be distinguishable.
 - Integrate into the existing Podman/Docker Compose stack, and keep metrics
   internal and dashboards authenticated.
 - Survive UDPspeeder connection churn (idle cleanup, client reconnects, changed
-  public IP/port) without losing accumulated monthly totals.
+  public IP/port) in the exporter's running accumulator.
 
 ## Non-goals
 
 - Quota enforcement, billing, or alerting.
 - Packet loss, latency, or per-game monitoring.
 - Replacing or modifying wg-easy's admin UI.
+- Guaranteed completeness of usage totals across exporter/source outages or
+  restarts (best-effort accounting is accepted; see below).
 - Per-WireGuard-protocol overhead accounting beyond UDPspeeder's UDP payload
   bytes (outer IP/UDP headers are not included in the counters).
 - Accounting by public IP (devices behind one NAT must remain distinct clients).
@@ -138,24 +140,32 @@ container (Go is proposed: no runtime dependencies, small footprint).
   labels. Unmatched connections are logged (rate-limited) and skipped.
   Assumption: one active outer UDPspeeder connection corresponds to one
   WireGuard peer. If multiple tiers/connections map to one client, sum them.
-- **Monotonic accumulation:** UDPspeeder counters reset when a connection is
-  cleaned up/recreated. The exporter tracks per-connection previous values,
-  adds positive deltas (starting from zero on a new/recreated connection) into
-  per-client cumulative counters, so Prometheus sees only monotonic counters
-  while the exporter runs. Exporter restart resets its counters, which
-  Prometheus handles as a counter reset without losing earlier history.
+- **Monotonic accumulation (best-effort):** UDPspeeder counters reset when a
+  connection is cleaned up/recreated. The exporter tracks per-connection
+  previous values in memory, adds positive deltas (starting from zero on a
+  new/recreated connection) into per-client cumulative counters, so Prometheus
+  sees only monotonic counters while the exporter runs. Exporter state is
+  intentionally in-memory only. An exporter outage/restart or a connection
+  cleaned up during an outage can leave a small gap (up to about one snapshot
+  interval, or traffic accumulated while the exporter was down), which is
+  accepted for now: best-effort totals, no durable exporter state and no
+  flush-on-close requirement in the UDPspeeder patch. Exporter restart resets
+  its counters, which Prometheus handles as a counter reset without losing
+  earlier history.
 - **Paths:** clients observed via UDPspeeder endpoints are `udpspeeder` path.
   Clients whose wg-easy endpoint is not a UDPspeeder forwarding endpoint use
   `wireguard` direct path, with upload = `transferRx` delta and download =
   `transferTx` delta (also accumulated monotonically). A client is not counted
-  on both paths simultaneously.
+  on both paths simultaneously. Direct-path clients have no UDPspeeder/FEC
+  layer, so their `wire` and `original` layers are equal (zero FEC overhead).
 - **Prometheus output** (example metric names; final naming can be settled in
   implementation):
   - `llg_udpspeeder_bytes_total{client_id, tier, direction, layer}` counter,
     where `tier` is T0–T7, `direction` is `upload|download`, and `layer` is
     `wire|original`.
-  - `llg_wireguard_bytes_total{client_id, direction}` counter for direct-path
-    clients (upload = transferRx delta, download = transferTx delta).
+  - `llg_wireguard_bytes_total{client_id, direction, layer}` counter for
+    direct-path clients (upload = transferRx delta, download = transferTx
+    delta), emitted with equal `wire` and `original` values.
   - `llg_client_info{client_id, client_name, ipv4, ipv6, path}` gauge value 1
     for joining current display names to traffic series; renames therefore keep
     history keyed by `client_id`.
@@ -222,8 +232,8 @@ container (Go is proposed: no runtime dependencies, small footprint).
   start and stats files appear and update atomically.
 - Exporter tests with fixture stats + wg-easy JSON: socket-endpoint-to-client
   attribution, upload/download direction mapping, wire vs original mapping,
-  direct-path fallback, counter reset/reconnect accumulation, unmatched
-  connection skipped.
+  direct-path fallback (wire == original, zero overhead), counter
+  reset/reconnect accumulation, unmatched connection skipped.
 - `podman compose config` validates the stack; bring up the stack and confirm
   Prometheus targets are up and Grafana dashboard queries return live and
   monthly data.
@@ -242,3 +252,6 @@ container (Go is proposed: no runtime dependencies, small footprint).
 - If LLG ever sends multiple WireGuard peers through one outer UDPspeeder
   connection, per-conv stats splitting would be needed; current assumption is
   one peer per connection.
+- Best-effort accounting is a deliberate decision for now; durable exporter
+  state and flush-on-close are explicitly out of scope and can be added later
+  if exact totals become necessary.
