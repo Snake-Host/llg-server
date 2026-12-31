@@ -65,7 +65,7 @@
               }
             ]
           },
-          "unit": "Bps"
+          "unit": "bps"
         },
         "overrides": []
       },
@@ -95,7 +95,7 @@
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "sum by (client_id, client_name) (rate({__name__=~\"llg_udpspeeder_bytes_total|llg_wireguard_bytes_total\", layer=\"wire\", direction=\"upload\"}[10s]) * on(client_id) group_left(client_name) llg_client_info)",
+          "expr": "sum by (client_id, client_name) (rate({__name__=~\"llg_udpspeeder_bytes_total|llg_wireguard_bytes_total\", layer=\"wire\", direction=\"upload\"}[10s]) * 8 * on(client_id) group_left(client_name) llg_client_info)",
           "legendFormat": "{{client_name}} (wire)",
           "range": true,
           "refId": "A"
@@ -106,7 +106,7 @@
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "sum by (client_id, client_name) (rate({__name__=~\"llg_udpspeeder_bytes_total|llg_wireguard_bytes_total\", layer=\"original\", direction=\"upload\"}[10s]) * on(client_id) group_left(client_name) llg_client_info)",
+          "expr": "sum by (client_id, client_name) (rate({__name__=~\"llg_udpspeeder_bytes_total|llg_wireguard_bytes_total\", layer=\"original\", direction=\"upload\"}[10s]) * 8 * on(client_id) group_left(client_name) llg_client_info)",
           "legendFormat": "{{client_name}} (original)",
           "range": true,
           "refId": "B"
@@ -174,7 +174,7 @@
               }
             ]
           },
-          "unit": "Bps"
+          "unit": "bps"
         },
         "overrides": []
       },
@@ -204,7 +204,7 @@
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "sum by (client_id, client_name) (rate({__name__=~\"llg_udpspeeder_bytes_total|llg_wireguard_bytes_total\", layer=\"wire\", direction=\"download\"}[10s]) * on(client_id) group_left(client_name) llg_client_info)",
+          "expr": "sum by (client_id, client_name) (rate({__name__=~\"llg_udpspeeder_bytes_total|llg_wireguard_bytes_total\", layer=\"wire\", direction=\"download\"}[10s]) * 8 * on(client_id) group_left(client_name) llg_client_info)",
           "legendFormat": "{{client_name}} (wire)",
           "range": true,
           "refId": "A"
@@ -215,7 +215,7 @@
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "sum by (client_id, client_name) (rate({__name__=~\"llg_udpspeeder_bytes_total|llg_wireguard_bytes_total\", layer=\"original\", direction=\"download\"}[10s]) * on(client_id) group_left(client_name) llg_client_info)",
+          "expr": "sum by (client_id, client_name) (rate({__name__=~\"llg_udpspeeder_bytes_total|llg_wireguard_bytes_total\", layer=\"original\", direction=\"download\"}[10s]) * 8 * on(client_id) group_left(client_name) llg_client_info)",
           "legendFormat": "{{client_name}} (original)",
           "range": true,
           "refId": "B"

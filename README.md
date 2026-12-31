@@ -74,7 +74,7 @@ Create a WireGuard client config from wg-easy, save the standard client config a
 
 ## Monitoring
 
-The stack includes a provisioned Grafana dashboard, **LLG Client Usage**, showing live per-client upload/download bandwidth and calendar-month usage totals, including UDPspeeder FEC overhead. Prometheus scrapes the exporter every 1s and the dashboard refreshes every 1s; the live panels show the last 5 minutes.
+The stack includes a provisioned Grafana dashboard, **LLG Client Usage**, showing live per-client upload/download bandwidth (in bits/s) and calendar-month usage totals, including UDPspeeder FEC overhead. Prometheus scrapes the exporter every 1s and the dashboard refreshes every 1s; the live panels show the last 5 minutes.
 
 1. **Enable wg-easy metrics.** In the wg-easy Admin Panel, go to **General → Metrics**, enable **JSON metrics**, and set the **Bearer Password** to the same value as `WG_EASY_METRICS_TOKEN` in `.env`. (Prometheus text-format metrics are not needed.)
 2. **Configure secrets.** Copy the tracked template and set the token and Grafana admin credentials:
