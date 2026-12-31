@@ -1,14 +1,14 @@
 # LLG Server
 
-Self-hostable VPS stack for [LossLessGaming (LLG)](https://github.com/Snake-Host/llg): **wg-easy** (WireGuard + management UI) and **UDPspeeder** in one Podman/Docker Compose project.
+Self-hostable VPS stack for [LossLessGaming (LLG)](https://github.com/Snake-Host/llg): **wg-easy** (WireGuard + management UI), **UDPspeeder**, and a per-client monitoring stack (**exporter**, **Prometheus**, **Grafana**) in one Podman/Docker Compose project.
 
 The client connects its UDPspeeder tiers to this server on UDP ports `33820`–`33827` and uses host UDP `33819` for direct WireGuard tunnels.
 
 ## Layout (on the VPS: `/opt/LossLessGaming`)
 
-- `docker-compose.yml` — single compose file (`name: LossLessGaming`) with both services:
+- `docker-compose.yml` — single compose file (`name: LossLessGaming`) with the core and monitoring services:
   - **wg-easy** — publishes UDP `33819:33819/udp` on the host for direct WireGuard tunnels, listens on the internal `losslessgaming_wg` network (`10.42.42.42:33819`), and uses the external `proxy` network for its admin UI. Set `ListenPort = 33819` in its persistent `wg0.conf`.
-  - **udpspeeder** — publishes UDP `33820`–`33827` and forwards internally to `10.42.42.42:33819`.
+  - **udpspeeder** — publishes UDP `33820`–`33827` and forwards internally to `10.42.42.42:33819`. It writes per-connection stats snapshots to the shared `udpspeeder_stats` volume.
     - Tiers in the single container (tmux session `udpspeeder`, windows T0–T7):
       - T0 `33820` `1:0`
       - T1 `33821` `1:1`
@@ -18,9 +18,17 @@ The client connects its UDPspeeder tiers to this server on UDP ports `33820`–`
       - T5 `33825` `1:50`
       - T6 `33826` `1:100`
       - T7 `33827` `1:200`
-- `udpspeeder/` — Dockerfile, container entrypoint, tmux config, and the UDPspeeder source tarball.
+  - **exporter** (`llg-exporter`) — reads UDPspeeder stats from `udpspeeder_stats` and wg-easy's metrics, then exposes Prometheus metrics internally on `:9101`.
+  - **prometheus** — scrapes `llg-exporter` every 5s and stores history in the `prometheus_data` volume (400-day retention).
+  - **grafana** — serves the provisioned per-client dashboard on `:3000` over the `monitoring` and `proxy` networks, with data in `grafana_data`.
+- Named volumes: `udpspeeder_stats` (shared UDPspeeder stats snapshots), `prometheus_data` (Prometheus time-series data), and `grafana_data` (Grafana state).
+- `udpspeeder/` — Dockerfile, container entrypoint, tmux config, stats patch, and the UDPspeeder source tarball.
+- `monitoring/exporter/` — Go exporter source and Dockerfile; joins wg-easy client identity with UDPspeeder counters and exposes Prometheus metrics.
+- `monitoring/prometheus/` — Prometheus configuration (`prometheus.yml`).
+- `monitoring/grafana/` — Grafana provisioning (datasource and dashboard provider) and the `llg-client-usage` dashboard JSON.
 - `wg-easy/etc_wireguard/` — persistent WireGuard config/database (`wg0.conf`, `wg-easy.db`; generated on the VPS, contains private keys — keep secret and never commit).
 - `wg-easy/entrypoint.sh` — container entrypoint wrapper that prefers the proxy/admin network route for VPN egress regardless of interface ordering.
+- `.env.example` — tracked template for monitoring secrets; copy to gitignored `.env` and fill in on the VPS.
 - `vps-start.sh` — VPS startup helper (run as root; set `LLG_USER` to grant a non-root user ACL access to the Podman socket and WireGuard config directory).
 
 ## Network / NAT notes
@@ -62,6 +70,34 @@ The prefix inside that session is `Ctrl-a`; detach with `Ctrl-a d`.
 ## Connecting clients
 
 Create a WireGuard client config from wg-easy, save the standard client config as `wireguard.conf`, and import it in the LLG client. The client endpoint must match your VPS address and port. Client UDPspeeder tiers connect to your VPS address (for example `203.0.113.10`) on ports `33820` (T0) and `33821`–`33827` (T1–T7). Direct WireGuard tunnels use host UDP `33819`; wg-easy and udpspeeder talk internally over `10.42.42.42:33819`.
+
+## Monitoring
+
+The stack includes a provisioned Grafana dashboard, **LLG Client Usage**, showing live per-client upload/download bandwidth and calendar-month usage totals, including UDPspeeder FEC overhead.
+
+1. **Enable wg-easy metrics.** In the wg-easy Admin Panel, go to **General → Metrics**, enable **JSON metrics**, and set the **Bearer Password** to the same value as `WG_EASY_METRICS_TOKEN` in `.env`. (Prometheus text-format metrics are not needed.)
+2. **Configure secrets.** Copy the tracked template and set the token and Grafana admin credentials:
+   ```bash
+   cp .env.example .env
+   ```
+   Set `WG_EASY_METRICS_TOKEN` (matching the wg-easy Bearer Password), `GRAFANA_ADMIN_USER`, and `GRAFANA_ADMIN_PASSWORD` in `.env`. `.env` is gitignored; never commit real secrets.
+3. **Start the stack.**
+   ```bash
+   podman compose up -d --build
+   ```
+4. **Expose Grafana.** In nginx-proxy-manager, add a proxy host for `grafana:3000` over HTTPS, using the same approach as the wg-easy admin UI. Log in with the Grafana admin credentials from `.env`; the **LLG Client Usage** dashboard is provisioned under the **LLG** folder.
+5. **Metrics meaning.**
+   - **Upload** is client → server; **download** is server → client.
+   - `wire` includes FEC parity/overhead; `original` is the inner traffic. Overhead is `wire - original`. Do not add `wire` and `original` together.
+   - Direct-WireGuard clients have `wire == original` (zero FEC overhead).
+   - Counters measure UDP payload bytes only, not outer IP/UDP headers.
+6. **Monthly totals.** The dashboard defaults to the current calendar month; change the Grafana time range to view a past month. Prometheus retains 400 days (the current month plus 13 months).
+7. **Best-effort accounting.** Exporter state is in-memory only. Small gaps are possible during an exporter or UDPspeeder outage or restart, and totals are not durable across outages.
+8. **Security.** Prometheus and the exporter are internal-only and publish no host ports. Grafana requires login and is reachable only through the `proxy` network (nginx-proxy-manager).
+9. **Post-deploy check.**
+   - Open Prometheus internally (for example `podman exec llg-prometheus wget -qO- 'http://localhost:9090/api/v1/targets'`) and confirm the `llg-exporter` target is **up**.
+   - Generate upload and download traffic from a client.
+   - In Grafana, confirm live upload and download are not swapped (upload should match client → server traffic), and for UDPspeeder clients confirm wire volume is `>=` original volume.
 
 ## License
 
