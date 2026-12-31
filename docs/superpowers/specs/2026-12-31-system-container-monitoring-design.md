@@ -126,10 +126,12 @@ Prometheus command changes retention from 400d to `35d`.
 - Implementation amendment after live verification: `node-exporter` runs in the
   host network namespace (host `netdev` counters require it) but listens only on
   the fixed `monitoring` bridge gateway `10.89.2.1:9100`; Prometheus targets
-  that address. `cAdvisor` is split into a fast `cadvisor` instance (only
-  `cpu,memory,network`, 1s housekeeping) and a slow `cadvisor-slow` instance
-  (remaining metric groups, 60s housekeeping) to keep 1s scrapes reliable and
-  avoid filesystem-scan stalls.
+  that address. `cAdvisor` uses a single lightweight `cadvisor` instance
+  (`cpu,memory,network`, 1s housekeeping) with disk/filesystem and expensive
+  non-essential metric groups disabled; this keeps 1s scrapes reliable and
+  avoids filesystem-scan stalls. `node_exporter` runs only the collectors used
+  by the dashboards; monthly Grafana tables moved to a separate 1-minute-refresh
+  dashboard (`LLG Client Monthly`).
 
 ### Grafana dashboards
 

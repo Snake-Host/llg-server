@@ -90,6 +90,12 @@ services:
       - --path.rootfs=/host
       - --path.procfs=/host/proc
       - --path.sysfs=/host/sys
+      - --collector.disable-defaults
+      - --collector.cpu
+      - --collector.meminfo
+      - --collector.loadavg
+      - --collector.netdev
+      - --collector.filesystem
     volumes:
       - /proc:/host/proc:ro
       - /sys:/host/sys:ro
@@ -111,26 +117,6 @@ services:
       - /var/lib/containers/storage/overlay-containers:/rootfs/var/lib/containers/storage/overlay-containers:ro
       - /sys:/sys:ro
       - /sys/fs/cgroup:/sys/fs/cgroup:ro
-      - /run/podman:/run/podman:ro
-    networks:
-      - monitoring
-
-  cadvisor-slow:
-    image: ghcr.io/google/cadvisor:v0.62.0
-    container_name: llg-cadvisor-slow
-    restart: unless-stopped
-    command:
-      - --housekeeping_interval=60s
-      - --allow_dynamic_housekeeping=false
-      - --podman=unix:///run/podman/podman.sock
-      - --docker_only=true
-      - --store_container_labels=false
-      - --enable_metrics=app,cpuLoad,disk,diskIO,oom_event,percpu,perf_event,pressure
-    volumes:
-      - /:/rootfs:ro
-      - /sys:/sys:ro
-      - /sys/fs/cgroup:/sys/fs/cgroup:ro
-      - /var/lib/containers:/var/lib/containers:ro
       - /run/podman:/run/podman:ro
     networks:
       - monitoring
