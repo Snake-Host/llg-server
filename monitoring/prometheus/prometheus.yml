@@ -1,6 +1,6 @@
 global:
-  scrape_interval: 1s
-  scrape_timeout: 800ms
+  scrape_interval: 60s
+  scrape_timeout: 10s
 
 scrape_configs:
   - job_name: llg-exporter
@@ -10,3 +10,54 @@ scrape_configs:
     static_configs:
       - targets:
           - exporter:9101
+
+  - job_name: node-exporter-fast
+    metrics_path: /metrics
+    scrape_interval: 1s
+    scrape_timeout: 800ms
+    static_configs:
+      - targets:
+          - node-exporter:9100
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: 'node_cpu_seconds_total|node_memory_MemAvailable_bytes|node_memory_MemTotal_bytes|node_memory_Cached_bytes|node_memory_Buffers_bytes|node_memory_SwapTotal_bytes|node_memory_SwapFree_bytes|node_load1|node_load5|node_load15|node_network_(receive|transmit)_(bytes|packets|errs|drop)_total'
+        action: keep
+      - source_labels: [__name__, device]
+        regex: 'node_network_(receive|transmit)_(bytes|packets|errs|drop)_total;(lo|veth.*|podman.*|br-.*)'
+        action: drop
+
+  - job_name: node-exporter-slow
+    metrics_path: /metrics
+    scrape_interval: 60s
+    scrape_timeout: 10s
+    static_configs:
+      - targets:
+          - node-exporter:9100
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: 'node_cpu_seconds_total|node_memory_MemAvailable_bytes|node_memory_MemTotal_bytes|node_memory_Cached_bytes|node_memory_Buffers_bytes|node_memory_SwapTotal_bytes|node_memory_SwapFree_bytes|node_load1|node_load5|node_load15|node_network_(receive|transmit)_(bytes|packets|errs|drop)_total'
+        action: drop
+
+  - job_name: cadvisor-fast
+    metrics_path: /metrics
+    scrape_interval: 1s
+    scrape_timeout: 800ms
+    static_configs:
+      - targets:
+          - cadvisor:8080
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: 'container_cpu_usage_seconds_total|container_memory_working_set_bytes|container_memory_usage_bytes|container_spec_memory_limit_bytes|container_network_(receive|transmit)_(bytes|packets|errors|packets_dropped)_total'
+        action: keep
+
+  - job_name: cadvisor-slow
+    metrics_path: /metrics
+    scrape_interval: 60s
+    scrape_timeout: 10s
+    static_configs:
+      - targets:
+          - cadvisor:8080
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: 'container_cpu_usage_seconds_total|container_memory_working_set_bytes|container_memory_usage_bytes|container_spec_memory_limit_bytes|container_network_(receive|transmit)_(bytes|packets|errors|packets_dropped)_total'
+        action: drop

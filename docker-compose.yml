@@ -80,6 +80,37 @@ services:
       - proxy
       - monitoring
 
+  node-exporter:
+    image: docker.io/prom/node-exporter:v1.13.1
+    container_name: llg-node-exporter
+    restart: unless-stopped
+    command:
+      - --path.rootfs=/host
+      - --path.procfs=/host/proc
+      - --path.sysfs=/host/sys
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/host:ro,rslave
+    networks:
+      - monitoring
+
+  cadvisor:
+    image: ghcr.io/google/cadvisor:v0.62.0
+    container_name: llg-cadvisor
+    restart: unless-stopped
+    command:
+      - --housekeeping_interval=1s
+      - --allow_dynamic_housekeeping=false
+      - --podman=unix:///run/podman/podman.sock
+    volumes:
+      - /:/rootfs:ro
+      - /sys:/sys:ro
+      - /var/lib/containers:/var/lib/containers:ro
+      - /run/podman:/run/podman:ro
+    networks:
+      - monitoring
+
   prometheus:
     image: docker.io/prom/prometheus:v3.17.0
     container_name: llg-prometheus
@@ -87,7 +118,7 @@ services:
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
-      - --storage.tsdb.retention.time=400d
+      - --storage.tsdb.retention.time=35d
     volumes:
       - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./monitoring/data/prometheus:/prometheus
