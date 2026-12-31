@@ -1,6 +1,9 @@
 # Persistent server WireGuard state and keys (never commit)
 wg-easy/etc_wireguard/
 
+# Runtime monitoring bind-mount data (never commit)
+monitoring/data/
+
 # Local secrets and editor/OS files
 .env
 *.log

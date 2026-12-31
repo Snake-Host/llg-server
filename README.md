@@ -8,7 +8,7 @@ The client connects its UDPspeeder tiers to this server on UDP ports `33820`–`
 
 - `docker-compose.yml` — single compose file (`name: LossLessGaming`) with the core and monitoring services:
   - **wg-easy** — publishes UDP `33819:33819/udp` on the host for direct WireGuard tunnels, listens on the internal `losslessgaming_wg` network (`10.42.42.42:33819`), and uses the external `proxy` network for its admin UI. Set `ListenPort = 33819` in its persistent `wg0.conf`.
-  - **udpspeeder** — publishes UDP `33820`–`33827` and forwards internally to `10.42.42.42:33819`. It writes per-connection stats snapshots to the shared `udpspeeder_stats` volume.
+  - **udpspeeder** — publishes UDP `33820`–`33827` and forwards internally to `10.42.42.42:33819`. It writes per-connection stats snapshots to the `./monitoring/data/udpspeeder-stats` bind mount.
     - Tiers in the single container (tmux session `udpspeeder`, windows T0–T7):
       - T0 `33820` `1:0`
       - T1 `33821` `1:1`
@@ -18,10 +18,10 @@ The client connects its UDPspeeder tiers to this server on UDP ports `33820`–`
       - T5 `33825` `1:50`
       - T6 `33826` `1:100`
       - T7 `33827` `1:200`
-  - **exporter** (`llg-exporter`) — reads UDPspeeder stats from `udpspeeder_stats` and wg-easy's metrics, then exposes Prometheus metrics internally on `:9101`.
-  - **prometheus** — scrapes `llg-exporter` every 5s and stores history in the `prometheus_data` volume (400-day retention).
-  - **grafana** — serves the provisioned per-client dashboard on `:3000` over the `monitoring` and `proxy` networks, with data in `grafana_data`.
-- Named volumes: `udpspeeder_stats` (shared UDPspeeder stats snapshots), `prometheus_data` (Prometheus time-series data), and `grafana_data` (Grafana state).
+  - **exporter** (`llg-exporter`) — reads UDPspeeder stats from `./monitoring/data/udpspeeder-stats` (read-only) and wg-easy's metrics, then exposes Prometheus metrics internally on `:9101`.
+  - **prometheus** — scrapes `llg-exporter` every 5s and stores history in `./monitoring/data/prometheus` (400-day retention).
+  - **grafana** — serves the provisioned per-client dashboard on `:3000` over the `monitoring` and `proxy` networks, with data in `./monitoring/data/grafana`.
+- Persistent monitoring data uses local bind mounts under `monitoring/data/` (gitignored): `udpspeeder-stats` (shared UDPspeeder stats snapshots), `prometheus` (Prometheus time-series data), and `grafana` (Grafana state). Run `sudo ./monitoring/prepare-data-dirs.sh` once (or use `vps-start.sh` as root) to create them with the ownership each container expects.
 - `udpspeeder/` — Dockerfile, container entrypoint, tmux config, stats patch, and the UDPspeeder source tarball.
 - `monitoring/exporter/` — Go exporter source and Dockerfile; joins wg-easy client identity with UDPspeeder counters and exposes Prometheus metrics.
 - `monitoring/prometheus/` — Prometheus configuration (`prometheus.yml`).
@@ -46,8 +46,9 @@ The client connects its UDPspeeder tiers to this server on UDP ports `33820`–`
    ```bash
    git clone https://github.com/Snake-Host/llg-server.git /opt/LossLessGaming
    ```
-4. Copy or run the startup helper (for example `cp vps-start.sh /opt/vps-start.sh`), then run:
+4. Copy or run the startup helper (for example `cp vps-start.sh /opt/vps-start.sh`), then prepare the bind-mount data directories and run Compose:
    ```bash
+   sudo /opt/LossLessGaming/monitoring/prepare-data-dirs.sh
    podman compose -f /opt/LossLessGaming/docker-compose.yml up -d --build
    ```
 5. Verify:
@@ -81,10 +82,12 @@ The stack includes a provisioned Grafana dashboard, **LLG Client Usage**, showin
    cp .env.example .env
    ```
    Set `WG_EASY_METRICS_TOKEN` (matching the wg-easy Bearer Password), `GRAFANA_ADMIN_USER`, and `GRAFANA_ADMIN_PASSWORD` in `.env`. `.env` is gitignored; never commit real secrets.
-3. **Start the stack.**
+3. **Prepare data directories and start the stack.** Run the permissions helper once as root so the non-root containers can write their bind mounts, then start Compose:
    ```bash
+   sudo ./monitoring/prepare-data-dirs.sh
    podman compose up -d --build
    ```
+   `vps-start.sh` also runs the helper automatically when started as root.
 4. **Expose Grafana.** In nginx-proxy-manager, add a proxy host for `grafana:3000` over HTTPS, using the same approach as the wg-easy admin UI. Log in with the Grafana admin credentials from `.env`; the **LLG Client Usage** dashboard is provisioned under the **LLG** folder.
 5. **Metrics meaning.**
    - **Upload** is client → server; **download** is server → client.

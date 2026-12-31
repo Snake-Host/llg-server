@@ -22,7 +22,8 @@ FROM docker.io/library/debian:trixie-slim
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libstdc++6 ca-certificates tmux \
     && rm -rf /var/lib/apt/lists/* \
-    && useradd --system --no-create-home --home-dir /home/udpspeeder --shell /bin/bash udpspeeder \
+    && groupadd --gid 10001 udpspeeder \
+    && useradd --uid 10001 --gid 10001 --no-create-home --home-dir /home/udpspeeder --shell /bin/bash udpspeeder \
     && install -d -o udpspeeder -g udpspeeder /home/udpspeeder \
     && install -d -o udpspeeder -g udpspeeder -m 0755 /run/udpspeeder
 

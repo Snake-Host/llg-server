@@ -50,7 +50,7 @@ services:
       - "0.0.0.0:33826:33826/udp"
       - "0.0.0.0:33827:33827/udp"
     volumes:
-      - udpspeeder_stats:/run/udpspeeder
+      - ./monitoring/data/udpspeeder-stats:/run/udpspeeder
     networks:
       - wg
     logging:
@@ -75,7 +75,7 @@ services:
       - LISTEN_ADDR=:9101
       - POLL_INTERVAL=1s
     volumes:
-      - udpspeeder_stats:/run/udpspeeder:ro
+      - ./monitoring/data/udpspeeder-stats:/run/udpspeeder:ro
     networks:
       - proxy
       - monitoring
@@ -90,7 +90,7 @@ services:
       - --storage.tsdb.retention.time=400d
     volumes:
       - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-      - prometheus_data:/prometheus
+      - ./monitoring/data/prometheus:/prometheus
     networks:
       - monitoring
 
@@ -108,7 +108,7 @@ services:
     volumes:
       - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
-      - grafana_data:/var/lib/grafana
+      - ./monitoring/data/grafana:/var/lib/grafana
     networks:
       - monitoring
       - proxy
@@ -126,8 +126,3 @@ networks:
       config:
         - subnet: 10.42.42.0/24
         - subnet: fdcc:ad94:bacf:61a3::/64
-
-volumes:
-  udpspeeder_stats:
-  prometheus_data:
-  grafana_data:
