@@ -49,6 +49,8 @@ services:
       - "0.0.0.0:33825:33825/udp"
       - "0.0.0.0:33826:33826/udp"
       - "0.0.0.0:33827:33827/udp"
+    volumes:
+      - udpspeeder_stats:/run/udpspeeder
     networks:
       - wg
     logging:
@@ -56,9 +58,66 @@ services:
       options:
         max-size: "10mb"
 
+  exporter:
+    build:
+      context: ./monitoring/exporter
+      dockerfile: Dockerfile
+    image: localhost/llg-exporter:20261231.0
+    container_name: llg-exporter
+    restart: unless-stopped
+    depends_on:
+      - wg-easy
+      - udpspeeder
+    environment:
+      - WG_EASY_URL=http://wg-easy:51821
+      - WG_EASY_METRICS_TOKEN=${WG_EASY_METRICS_TOKEN:?set WG_EASY_METRICS_TOKEN in .env}
+      - STATS_DIR=/run/udpspeeder
+      - LISTEN_ADDR=:9101
+      - POLL_INTERVAL=1s
+    volumes:
+      - udpspeeder_stats:/run/udpspeeder:ro
+    networks:
+      - proxy
+      - monitoring
+
+  prometheus:
+    image: docker.io/prom/prometheus:v3.17.0
+    container_name: llg-prometheus
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=400d
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    networks:
+      - monitoring
+
+  grafana:
+    image: docker.io/grafana/grafana:13.4.1
+    container_name: llg-grafana
+    restart: unless-stopped
+    depends_on:
+      - prometheus
+    environment:
+      - GF_SECURITY_ADMIN_USER=${GRAFANA_ADMIN_USER:-admin}
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
+      - GF_USERS_ALLOW_SIGN_UP=false
+      - GF_AUTH_ANONYMOUS_ENABLED=false
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    networks:
+      - monitoring
+      - proxy
+
 networks:
   proxy:
     external: true
+  monitoring:
+    driver: bridge
   wg:
     driver: bridge
     enable_ipv6: true
@@ -67,3 +126,8 @@ networks:
       config:
         - subnet: 10.42.42.0/24
         - subnet: fdcc:ad94:bacf:61a3::/64
+
+volumes:
+  udpspeeder_stats:
+  prometheus_data:
+  grafana_data:
