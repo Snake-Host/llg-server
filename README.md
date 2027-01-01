@@ -8,8 +8,8 @@ The client connects its UDPspeeder tiers to this server on UDP ports `33820`–`
 
 - `docker-compose.yml` — single compose file (`name: LossLessGaming`) with the core and monitoring services:
   - **wg-easy** — publishes UDP `33819:33819/udp` on the host for direct WireGuard tunnels, listens on the internal `losslessgaming_wg` network (`10.42.42.42:33819`), and uses the external `proxy` network for its admin UI. Set `ListenPort = 33819` in its persistent `wg0.conf`.
-  - **udpspeeder** — publishes UDP `33820`–`33827` and forwards internally to `10.42.42.42:33819`. It writes per-connection stats snapshots to the `./monitoring/data/udpspeeder-stats` bind mount.
-    - Tiers in the single container (tmux session `udpspeeder`, windows T0–T7):
+  - **udpspeeder** — publishes UDP `33820`–`33827` and forwards internally to `10.42.42.42:33819`. It writes per-connection stats snapshots to the `./monitoring/data/udpspeeder-stats` bind mount. Each `speederv2` instance runs with `--disable-obscure --disable-checksum`; `--disable-checksum` must match the LLG client (which also passes it) to save CPU/bandwidth, while WireGuard still authenticates the tunneled traffic.
+    - Tiers in the single container (tmux session `udpspeeder`, windows T0–T7; the LLG client selects the same UDP ports as S0–S7):
       - T0 `33820` `1:0`
       - T1 `33821` `1:1`
       - T2 `33822` `1:5`
@@ -72,7 +72,7 @@ The prefix inside that session is `Ctrl-a`; detach with `Ctrl-a d`.
 
 ## Connecting clients
 
-Create a WireGuard client config from wg-easy, save the standard client config as `wireguard.conf`, and import it in the LLG client. The client endpoint must match your VPS address and port. Client UDPspeeder tiers connect to your VPS address (for example `203.0.113.10`) on ports `33820` (T0) and `33821`–`33827` (T1–T7). Direct WireGuard tunnels use host UDP `33819`; wg-easy and udpspeeder talk internally over `10.42.42.42:33819`.
+Create a WireGuard client config from wg-easy, save the standard client config as `wireguard.conf`, and import it in the LLG client. The client endpoint must match your VPS address and port. Client UDPspeeder tiers connect to your VPS address (for example `203.0.113.10`) on ports `33820` (S0) and `33821`–`33827` (S1–S7). Both client and server `speederv2` use `--disable-checksum`, so update the VPS stack together with the LLG client. Direct WireGuard tunnels use host UDP `33819`; wg-easy and udpspeeder talk internally over `10.42.42.42:33819`.
 
 ## Monitoring
 

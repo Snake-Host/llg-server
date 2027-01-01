@@ -29,7 +29,7 @@ mkdir -p "$STATS_DIR"
 
 add_window() {
   local name=$1 port=$2 fec=$3
-  local cmd="exec ${SPEEDERV2} -s -l 0.0.0.0:${port} -r ${WG_TARGET} --mode 1 -f ${fec} --disable-obscure --mtu ${MTU} --stats-file ${STATS_DIR}/${name}.json"
+  local cmd="exec ${SPEEDERV2} -s -l 0.0.0.0:${port} -r ${WG_TARGET} --mode 1 -f ${fec} --disable-obscure --disable-checksum --mtu ${MTU} --stats-file ${STATS_DIR}/${name}.json"
   if "${TMUX_CMD[@]}" has-session -t "$SESSION" 2>/dev/null; then
     "${TMUX_CMD[@]}" new-window -d -t "$SESSION" -n "$name" "$cmd"
   else
