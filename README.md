@@ -51,6 +51,7 @@ The two limiter sidecars install static nftables rules in their shared network n
 - `llg-limiter-udpspeeder` meters outer UDPspeeder uploads (`dport 33820–33827`) and downloads (`sport 33820–33827`) per client endpoint.
 - `llg-limiter-wireguard` meters outer direct-WireGuard UDP (`51820`) and benchmark TCP/UDP `5201`, per client endpoint.
 - Both directions are capped independently at `12500000 bytes/second` (100 Mbps) of IP packet bytes, which includes FEC recovery packets and WireGuard/UDP/IP overhead.
+- nftables' byte `limit` token bucket has a minimum bucket of one second of the configured rate (12.5 MB at 100 Mbps), so a short burst can exceed the nominal rate; sustained traffic is capped at 100 Mbps per direction. Benchmark clients additionally target 95% and stay below the sustained cap.
 - Meter entries expire after 5 minutes of inactivity. Check loaded rules and counters with:
   ```bash
   podman exec llg-limiter-udpspeeder nft list table inet llg_limit
