@@ -19,6 +19,7 @@ The client connects its UDPspeeder tiers to this server on UDP ports `33820`–`
       - T5 `33825` `1:50`
       - T6 `33826` `1:100`
       - T7 `33827` `1:200`
+  - **iperf3** (`llg-iperf3`) — non-root, read-only `iperf 3.22.2` server sharing `wg-easy`'s network namespace, listening on TCP/UDP `5201`. It is reachable publicly at `VPS_PUBLIC_IP:5201` (for Direct benchmarks) and through WireGuard at the server's WireGuard address `:5201` (for Via LLG benchmarks; the deployed stack uses `10.6.0.1:5201`). Open **TCP 5201 and UDP 5201 inbound** on the cloud provider's firewall for direct tests; no extra public port is needed for tunnel tests. Update `llg-server` and the LLG client together so the endpoint and benchmark feature match.
   - **exporter** (`llg-exporter`) — reads UDPspeeder stats from `./monitoring/data/udpspeeder-stats` (read-only) and wg-easy's metrics, then exposes Prometheus metrics internally on `:9101`.
   - **node-exporter** (`llg-node-exporter`) — runs in the host network namespace so host network counters are real, but binds only to the internal monitoring gateway `10.89.2.1:9100` (not published publicly).
   - **cadvisor** (`llg-cadvisor`) — cAdvisor instance for essential 1s per-container CPU/memory/network metrics via the rootful Podman socket; disk/filesystem and other expensive metric groups are disabled for CPU. Internal-only on the `monitoring` network.
@@ -79,6 +80,8 @@ The prefix inside that session is `Ctrl-a`; detach with `Ctrl-a d`.
 ## Connecting clients
 
 Create a WireGuard client config from wg-easy, save the standard client config as `wireguard.conf`, and import it in the LLG client. The client endpoint must match your VPS address and port. Client UDPspeeder tiers connect to your VPS address (for example `203.0.113.10`) on ports `33820` (S0) and `33821`–`33827` (S1–S7). Both client and server `speederv2` use `--disable-checksum`, so update the VPS stack together with the LLG client. Direct WireGuard tunnels use host UDP `51820`; wg-easy and udpspeeder talk internally over `10.42.42.42:51820`.
+
+For the LLG **Benchmarks** tab, the `iperf3` endpoint is on TCP/UDP `5201`. Open TCP `5201` and UDP `5201` inbound on the VPS cloud firewall/security group (IPv4 at minimum; IPv6 too if dual-stack). Tunneled tests use the WireGuard path and the server's WireGuard address (`10.6.0.1:5201` in the deployed example), so they need no extra public port. The endpoint is unauthenticated; the per-client 100 Mbps limiter below and the `1G` iperf3 safety limit bound it.
 
 ## Monitoring
 

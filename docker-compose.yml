@@ -36,6 +36,8 @@ services:
       - "51821/tcp"
     ports:
       - "51820:51820/udp"
+      - "5201:5201/tcp"
+      - "5201:5201/udp"
     cap_add:
       - NET_ADMIN
       - SYS_MODULE
@@ -69,6 +71,32 @@ services:
       - ./monitoring/data/udpspeeder-stats:/run/udpspeeder
     networks:
       - wg
+    logging:
+      driver: k8s-file
+      options:
+        max-size: "10mb"
+
+  iperf3:
+    build:
+      context: ./iperf3
+      dockerfile: Dockerfile
+    image: localhost/llg-iperf3:3.22.2
+    container_name: llg-iperf3
+    restart: unless-stopped
+    depends_on:
+      - wg-easy
+    network_mode: "service:wg-easy"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    command:
+      - "-s"
+      - "-p"
+      - "5201"
+      - "--server-bitrate-limit"
+      - "1G"
     logging:
       driver: k8s-file
       options:
