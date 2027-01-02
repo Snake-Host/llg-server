@@ -13,12 +13,12 @@ The client connects its UDPspeeder tiers to this server on UDP ports `33820`–`
     - Tiers in the single container (tmux session `udpspeeder`, windows T0–T7; the LLG client selects the same UDP ports as S0–S7):
       - T0 `33820` `1:0`
       - T1 `33821` `1:1`
-      - T2 `33822` `1:5`
-      - T3 `33823` `1:10`
-      - T4 `33824` `1:20`
-      - T5 `33825` `1:50`
-      - T6 `33826` `1:100`
-      - T7 `33827` `1:200`
+      - T2 `33822` `1:4`
+      - T3 `33823` `1:9`
+      - T4 `33824` `1:19`
+      - T5 `33825` `1:49`
+      - T6 `33826` `1:99`
+      - T7 `33827` `1:199`
   - **iperf3** (`llg-iperf3`) — non-root, read-only `iperf 3.22.2` service sharing `wg-easy`'s network namespace. It runs two listeners on TCP/UDP `5201`: one bound to `10.42.42.42` for the published/public Direct path and one bound to the WireGuard server address (`10.6.0.1` in the deployed stack) for Via LLG. Binding each address avoids the multi-homed UDP reply-source mismatch and makes both paths reachable at `5201`. Open **TCP 5201 and UDP 5201 inbound** on the cloud provider's firewall for direct tests; no extra public port is needed for tunnel tests. Update `llg-server` and the LLG client together so the endpoint and benchmark feature match.
   - **limiter-udpspeeder** / **limiter-wireguard** (`llg-limiter-udpspeeder`, `llg-limiter-wireguard`) — tiny nftables sidecars sharing the `udpspeeder` and `wg-easy` network namespaces. They enforce **100 Mbps per outer client flow in each direction (upload and download separately)** on UDP `33820`–`33827`, UDP `51820`, and TCP/UDP `5201`. The limit counts outer IP packet bytes, including WireGuard, UDPspeeder FEC recovery packets, and UDP/IP headers, and applies per client endpoint (`IP:port`), so multiple clients behind one NAT remain distinct. Each sidecar has only `NET_ADMIN`, is read-only, publishes no ports, and keeps its rules in the kernel table `inet llg_limit`; idle meter entries expire after 5 minutes. This is not an aggregate cap across multiple simultaneous outer connections from one device, and it does not limit non-LLG services (npm/Grafana/SSH).
   - **exporter** (`llg-exporter`) — reads UDPspeeder stats from `./monitoring/data/udpspeeder-stats` (read-only) and wg-easy's metrics, then exposes Prometheus metrics internally on `:9101`.
