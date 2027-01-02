@@ -35,8 +35,6 @@ services:
       - "51821/tcp"
     ports:
       - "51820:51820/udp"
-      - "5201:5201/tcp"
-      - "5201:5201/udp"
     cap_add:
       - NET_ADMIN
       - SYS_MODULE
@@ -116,6 +114,8 @@ services:
       - ALL
     command:
       - "-s"
+      - "-B"
+      - "10.6.0.1"
       - "-p"
       - "5201"
       - "--server-bitrate-limit"
