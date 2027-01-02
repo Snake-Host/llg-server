@@ -1,6 +1,22 @@
 name: LossLessGaming
 
 services:
+  npm:
+    image: 'jc21/nginx-proxy-manager:2.17.1'
+    container_name: npm
+    restart: unless-stopped
+    environment:
+      TZ: "Australia/Brisbane"
+    ports:
+      - '127.0.0.1:81:81'
+      - '80:80'
+      - '443:443'
+    volumes:
+      - ./npm-data:/data
+      - ./npm-letsencrypt:/etc/letsencrypt
+    networks:
+      proxy:
+
   wg-easy:
     image: ghcr.io/wg-easy/wg-easy:15
     container_name: wg-easy
@@ -157,7 +173,7 @@ services:
 
 networks:
   proxy:
-    external: true
+    driver: bridge
   monitoring:
     driver: bridge
     ipam:

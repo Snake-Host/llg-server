@@ -1,14 +1,15 @@
 # LLG Server
 
-Self-hostable VPS stack for [LossLessGaming (LLG)](https://github.com/Snake-Host/llg): **wg-easy** (WireGuard + management UI), **UDPspeeder**, and a per-client monitoring stack (**exporter**, **Prometheus**, **Grafana**) in one Podman/Docker Compose project.
+Self-hostable VPS stack for [LossLessGaming (LLG)](https://github.com/Snake-Host/llg): **nginx-proxy-manager (npm)**, **wg-easy** (WireGuard + management UI), **UDPspeeder**, and a per-client monitoring stack (**exporter**, **Prometheus**, **Grafana**) in one Podman/Docker Compose project.
 
-The client connects its UDPspeeder tiers to this server on UDP ports `33820`–`33827` and uses host UDP `33819` for direct WireGuard tunnels.
+The client connects its UDPspeeder tiers to this server on UDP ports `33820`–`33827` and uses host UDP `51820` for direct WireGuard tunnels.
 
-## Layout (on the VPS: `/opt/LossLessGaming`)
+## Layout (on the VPS: `/opt/llg-server`)
 
 - `docker-compose.yml` — single compose file (`name: LossLessGaming`) with the core and monitoring services:
-  - **wg-easy** — publishes UDP `33819:33819/udp` on the host for direct WireGuard tunnels, listens on the internal `losslessgaming_wg` network (`10.42.42.42:33819`), and uses the external `proxy` network for its admin UI. Set `ListenPort = 33819` in its persistent `wg0.conf`.
-  - **udpspeeder** — publishes UDP `33820`–`33827` and forwards internally to `10.42.42.42:33819`. It writes per-connection stats snapshots to the `./monitoring/data/udpspeeder-stats` bind mount. Each `speederv2` instance runs with `--disable-obscure --disable-checksum`; `--disable-checksum` must match the LLG client (which also passes it) to save CPU/bandwidth, while WireGuard still authenticates the tunneled traffic.
+  - **npm** — nginx-proxy-manager (`jc21/nginx-proxy-manager:2.17.1`) publishing HTTP `80`, HTTPS `443`, and the admin UI on `127.0.0.1:81`; persistent state lives in gitignored `./npm-data` and `./npm-letsencrypt`. It shares the compose-managed `proxy` network with `wg-easy` and `grafana`.
+  - **wg-easy** — publishes UDP `51820:51820/udp` on the host for direct WireGuard tunnels, listens on the internal `losslessgaming_wg` network (`10.42.42.42:51820`), and uses the compose-managed `proxy` network for its admin UI. Set `ListenPort = 51820` in its persistent `wg0.conf`.
+  - **udpspeeder** — publishes UDP `33820`–`33827` and forwards internally to `10.42.42.42:51820`. It writes per-connection stats snapshots to the `./monitoring/data/udpspeeder-stats` bind mount. Each `speederv2` instance runs with `--disable-obscure --disable-checksum`; `--disable-checksum` must match the LLG client (which also passes it) to save CPU/bandwidth, while WireGuard still authenticates the tunneled traffic.
     - Tiers in the single container (tmux session `udpspeeder`, windows T0–T7; the LLG client selects the same UDP ports as S0–S7):
       - T0 `33820` `1:0`
       - T1 `33821` `1:1`
@@ -23,35 +24,40 @@ The client connects its UDPspeeder tiers to this server on UDP ports `33820`–`
   - **cadvisor** (`llg-cadvisor`) — cAdvisor instance for essential 1s per-container CPU/memory/network metrics via the rootful Podman socket; disk/filesystem and other expensive metric groups are disabled for CPU. Internal-only on the `monitoring` network.
   - **prometheus** — scrapes `llg-exporter`, essential host metrics (CPU, RAM, NET, load), and essential container metrics every 1s; selected remaining host metrics (filesystem) every 60s. Stores history in `./monitoring/data/prometheus` with **35-day retention**.
   - **grafana** — serves the provisioned dashboards (`LLG Client Usage`, `LLG Client Monthly`, `LLG Host`, `LLG Containers`) on `:3000` over the `monitoring` and `proxy` networks, with data in `./monitoring/data/grafana`.
-- Persistent monitoring data uses local bind mounts under `monitoring/data/` (gitignored): `udpspeeder-stats` (shared UDPspeeder stats snapshots), `prometheus` (Prometheus time-series data), and `grafana` (Grafana state). Run `sudo ./monitoring/prepare-data-dirs.sh` once (or use `vps-start.sh` as root) to create them with the ownership each container expects.
+- Persistent monitoring data uses local bind mounts under `monitoring/data/` (gitignored): `udpspeeder-stats` (shared UDPspeeder stats snapshots), `prometheus` (Prometheus time-series data), and `grafana` (Grafana state). Run `sudo ./monitoring/prepare-data-dirs.sh` once (or use `svc-start.sh` as root) to create them with the ownership each container expects.
 - `udpspeeder/` — Dockerfile, container entrypoint, tmux config, stats patch, and the UDPspeeder source tarball.
 - `monitoring/exporter/` — Go exporter source and Dockerfile; joins wg-easy client identity with UDPspeeder counters and exposes Prometheus metrics.
 - `monitoring/prometheus/` — Prometheus configuration (`prometheus.yml`).
-- `monitoring/grafana/` — Grafana provisioning (datasource and dashboard provider) and the `llg-client-usage`, `llg-host`, and `llg-containers` dashboard JSON files.
+- `monitoring/grafana/` — Grafana provisioning (datasource and dashboard provider) and the `llg-client-usage`, `llg-client-monthly`, `llg-host`, and `llg-containers` dashboard JSON files.
 - `wg-easy/etc_wireguard/` — persistent WireGuard config/database (`wg0.conf`, `wg-easy.db`; generated on the VPS, contains private keys — keep secret and never commit).
 - `wg-easy/entrypoint.sh` — container entrypoint wrapper that prefers the proxy/admin network route for VPN egress regardless of interface ordering.
-- `.env.example` — tracked template for monitoring secrets; copy to gitignored `.env` and fill in on the VPS.
-- `vps-start.sh` — VPS startup helper (run as root; set `LLG_USER` to grant a non-root user ACL access to the Podman socket and WireGuard config directory).
+- `.env.example` — tracked template for monitoring secrets; the gitignored `.env` holds the real values on the VPS.
+- `generate-env.sh` — creates `.env` if needed and generates any missing/empty/`change-me` value for `WG_EASY_METRICS_TOKEN`, `GRAFANA_ADMIN_USER` (default `admin`), and `GRAFANA_ADMIN_PASSWORD`; existing values are preserved. Writes `.env` with mode `0600`.
+- `svc-start.sh` — VPS startup helper (run as root). Generates missing `.env` secrets, prepares binding data directories, grants `LLG_USER` (default `snake`, set empty to disable) ACL access to the Podman socket and `wg-easy/etc_wireguard/`, and starts the Compose stack.
 
 ## Network / NAT notes
 
-- `wg-easy` runs kernel WireGuard and mounts `losslessgaming_wg` at static `10.42.42.42` plus the external `proxy` network for the admin UI. Its kernel `wg0` MTU is set to **1400** (instead of 1420) to leave room for UDPspeeder encapsulation over a 1492-byte path.
+- `wg-easy` runs kernel WireGuard and mounts `losslessgaming_wg` at static `10.42.42.42` plus the compose-managed `proxy` network for the admin UI. Its kernel `wg0` MTU is set to **1400** (instead of 1420) to leave room for UDPspeeder encapsulation over a 1492-byte path.
 - The `wg-easy` database hooks apply MASQUERADE on all outbound interfaces except `wg0` (`! -o wg0`), and `entrypoint.sh` prefers the proxy-network default route. This avoids depending on container interface naming or route ordering.
-- `proxy` is an external Podman network created by the separate `/opt/admin` stack (nginx-proxy-manager). Start `/opt/admin/docker-compose.yml` first or ensure `proxy` exists.
-- Keep your own backups of server WireGuard state; never store backups in this repository.
+- `proxy` is a compose-managed bridge network (`losslessgaming_proxy`) shared by `npm`, `wg-easy`, `exporter`, and `grafana`; there is no separate `/opt/admin` stack to start first. Access the npm admin UI through `127.0.0.1:81` (for example via an SSH tunnel).
+- Keep your own backups of server WireGuard state, `.env`, `npm-data/`, and `npm-letsencrypt/`; never store backups in this repository.
 
 ## Recreating on a VPS
 
 1. Install Podman and its Compose provider.
-2. Ensure the external `proxy` network exists (start `/opt/admin/docker-compose.yml`).
-3. Clone this repository to `/opt/LossLessGaming` and place your own persistent WireGuard state in `wg-easy/etc_wireguard/` (never commit it):
+2. Clone this repository to `/opt/llg-server` and place your own persistent WireGuard state in `wg-easy/etc_wireguard/` (never commit it):
    ```bash
-   git clone https://github.com/Snake-Host/llg-server.git /opt/LossLessGaming
+   git clone https://github.com/Snake-Host/llg-server.git /opt/llg-server
    ```
-4. Copy or run the startup helper (for example `cp vps-start.sh /opt/vps-start.sh`), then prepare the bind-mount data directories and run Compose:
+3. Run the startup helper as root; it generates missing `.env` secrets, prepares the bind-mount data directories, sets ACLs, and runs Compose:
    ```bash
-   sudo /opt/LossLessGaming/monitoring/prepare-data-dirs.sh
-   podman compose -f /opt/LossLessGaming/docker-compose.yml up -d --build
+   sudo /opt/llg-server/svc-start.sh
+   ```
+   Or run the steps manually:
+   ```bash
+   /opt/llg-server/generate-env.sh
+   sudo /opt/llg-server/monitoring/prepare-data-dirs.sh
+   sudo podman compose -f /opt/llg-server/docker-compose.yml up -d --build
    ```
 5. Verify:
    ```bash
@@ -60,7 +66,7 @@ The client connects its UDPspeeder tiers to this server on UDP ports `33820`–`
    podman exec udpspeeder tmux list-windows -t udpspeeder
    podman top udpspeeder -eo pid,args
    ```
-   `wg-easy` should publish `0.0.0.0:33819->33819/udp` (admin UI exposed only on internal networks); `udpspeeder` should publish `0.0.0.0:33820-33827->33820-33827/udp`.
+   `wg-easy` should publish `0.0.0.0:51820->51820/udp` (admin UI exposed only on internal networks); `udpspeeder` should publish `0.0.0.0:33820-33827->33820-33827/udp`.
 
 Attach to the in-container tmux session with:
 
@@ -72,7 +78,7 @@ The prefix inside that session is `Ctrl-a`; detach with `Ctrl-a d`.
 
 ## Connecting clients
 
-Create a WireGuard client config from wg-easy, save the standard client config as `wireguard.conf`, and import it in the LLG client. The client endpoint must match your VPS address and port. Client UDPspeeder tiers connect to your VPS address (for example `203.0.113.10`) on ports `33820` (S0) and `33821`–`33827` (S1–S7). Both client and server `speederv2` use `--disable-checksum`, so update the VPS stack together with the LLG client. Direct WireGuard tunnels use host UDP `33819`; wg-easy and udpspeeder talk internally over `10.42.42.42:33819`.
+Create a WireGuard client config from wg-easy, save the standard client config as `wireguard.conf`, and import it in the LLG client. The client endpoint must match your VPS address and port. Client UDPspeeder tiers connect to your VPS address (for example `203.0.113.10`) on ports `33820` (S0) and `33821`–`33827` (S1–S7). Both client and server `speederv2` use `--disable-checksum`, so update the VPS stack together with the LLG client. Direct WireGuard tunnels use host UDP `51820`; wg-easy and udpspeeder talk internally over `10.42.42.42:51820`.
 
 ## Monitoring
 
@@ -87,18 +93,18 @@ Host and container essential metrics (CPU, RAM, NET, load) are scraped every **1
 Resource notes on the current 1-vCPU / 1 GB VPS after CPU trimming: Prometheus ~50–80 MB, Grafana ~120–150 MB, cAdvisor ~40 MB, node_exporter ~7 MB, leaving ~250–280 MB available memory. Expect roughly 0.5–1 GB of Prometheus disk for 35 days of 1s/60s metrics (17 GB free). Watch memory headroom if adding more containers or Grafana load.
 
 1. **Enable wg-easy metrics.** In the wg-easy Admin Panel, go to **General → Metrics**, enable **JSON metrics**, and set the **Bearer Password** to the same value as `WG_EASY_METRICS_TOKEN` in `.env`. (Prometheus text-format metrics are not needed.)
-2. **Configure secrets.** Copy the tracked template and set the token and Grafana admin credentials:
+2. **Configure secrets.** Run `./generate-env.sh` (or copy `.env.example` to `.env` manually) to create any missing values:
    ```bash
-   cp .env.example .env
+   ./generate-env.sh
    ```
-   Set `WG_EASY_METRICS_TOKEN` (matching the wg-easy Bearer Password), `GRAFANA_ADMIN_USER`, and `GRAFANA_ADMIN_PASSWORD` in `.env`. `.env` is gitignored; never commit real secrets.
+   The script generates `WG_EASY_METRICS_TOKEN`, generates `GRAFANA_ADMIN_PASSWORD`, defaults `GRAFANA_ADMIN_USER` to `admin`, and preserves any existing values. Set `WG_EASY_METRICS_TOKEN` to match the wg-easy Bearer Password. `.env` is gitignored and created with mode `0600`; `svc-start.sh` also makes it group-readable (`0640`) to `LLG_USER` so that user can run Compose via the Podman socket. Never commit real secrets.
 3. **Prepare data directories and start the stack.** Run the permissions helper once as root so the non-root containers can write their bind mounts, then start Compose:
    ```bash
    sudo ./monitoring/prepare-data-dirs.sh
-   podman compose up -d --build
+   sudo podman compose up -d --build
    ```
-   `vps-start.sh` also runs the helper automatically when started as root.
-4. **Expose Grafana.** In nginx-proxy-manager, add a proxy host for `grafana:3000` over HTTPS, using the same approach as the wg-easy admin UI. Log in with the Grafana admin credentials from `.env`; the **LLG Client Usage**, **LLG Client Monthly**, **LLG Host**, and **LLG Containers** dashboards are provisioned under the **LLG** folder.
+   `svc-start.sh` runs `generate-env.sh`, the data-directory helper, ACL setup, and Compose automatically when started as root.
+4. **Expose Grafana.** The stack includes nginx-proxy-manager (`npm`); access its admin UI at `http://127.0.0.1:81` (for example through an SSH tunnel, or change the published admin port if needed). Add a proxy host for `grafana:3000` over HTTPS, using the same approach as the wg-easy admin UI. Log in with the Grafana admin credentials from `.env`; the **LLG Client Usage**, **LLG Client Monthly**, **LLG Host**, and **LLG Containers** dashboards are provisioned under the **LLG** folder.
 5. **Metrics meaning.**
    - **Upload** is client → server; **download** is server → client.
    - `wire` includes FEC parity/overhead; `original` is the inner traffic. Overhead is `wire - original`. Do not add `wire` and `original` together.

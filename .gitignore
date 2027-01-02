@@ -4,6 +4,10 @@ wg-easy/etc_wireguard/
 # Runtime monitoring bind-mount data (never commit)
 monitoring/data/
 
+# Runtime Nginx Proxy Manager data and certificates (contain secrets)
+npm-data/
+npm-letsencrypt/
+
 # Local secrets and editor/OS files
 .env
 *.log

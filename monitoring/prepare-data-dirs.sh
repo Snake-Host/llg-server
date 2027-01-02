@@ -1,6 +1,6 @@
 #!/bin/sh
 # Create host directories backing the monitoring bind mounts with the ownership
-# expected by each container. Run as root; vps-start.sh calls this automatically.
+# expected by each container. Run as root; svc-start.sh calls this automatically.
 set -eu
 
 if [ "$(id -u)" -ne 0 ]; then
