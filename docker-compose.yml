@@ -117,12 +117,11 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-    command:
-      - "-s"
-      - "-p"
-      - "5201"
-      - "--server-bitrate-limit"
-      - "1G"
+    environment:
+      - IPERF3_PUBLIC_BIND=10.42.42.42
+      - IPERF3_TUNNEL_BIND=10.6.0.1
+      - IPERF3_PORT=5201
+      - IPERF3_BITRATE_LIMIT=1G
     logging:
       driver: k8s-file
       options:
