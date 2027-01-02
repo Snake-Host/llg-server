@@ -1,0 +1,15 @@
+table inet llg_limit {
+    chain input {
+        type filter hook input priority -150; policy accept;
+
+        meta nfproto ipv4 udp dport 33820-33827 meter udpspeeder_upload_v4 { ip saddr . udp sport . udp dport timeout 5m limit rate over 12500000 bytes/second } counter drop
+        meta nfproto ipv6 udp dport 33820-33827 meter udpspeeder_upload_v6 { ip6 saddr . udp sport . udp dport timeout 5m limit rate over 12500000 bytes/second } counter drop
+    }
+
+    chain output {
+        type filter hook output priority -150; policy accept;
+
+        meta nfproto ipv4 udp sport 33820-33827 meter udpspeeder_download_v4 { ip daddr . udp dport . udp sport timeout 5m limit rate over 12500000 bytes/second } counter drop
+        meta nfproto ipv6 udp sport 33820-33827 meter udpspeeder_download_v6 { ip6 daddr . udp dport . udp sport timeout 5m limit rate over 12500000 bytes/second } counter drop
+    }
+}

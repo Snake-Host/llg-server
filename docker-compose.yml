@@ -76,6 +76,32 @@ services:
       options:
         max-size: "10mb"
 
+  limiter-udpspeeder:
+    build:
+      context: ./limiter
+      dockerfile: Dockerfile
+    image: localhost/llg-limiter:20270102.0
+    container_name: llg-limiter-udpspeeder
+    restart: unless-stopped
+    depends_on:
+      - udpspeeder
+    network_mode: "service:udpspeeder"
+    environment:
+      - RULES=udpspeeder
+    read_only: true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_ADMIN
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /run
+    logging:
+      driver: k8s-file
+      options:
+        max-size: "10mb"
+
   iperf3:
     build:
       context: ./iperf3
@@ -97,6 +123,32 @@ services:
       - "5201"
       - "--server-bitrate-limit"
       - "1G"
+    logging:
+      driver: k8s-file
+      options:
+        max-size: "10mb"
+
+  limiter-wireguard:
+    build:
+      context: ./limiter
+      dockerfile: Dockerfile
+    image: localhost/llg-limiter:20270102.0
+    container_name: llg-limiter-wireguard
+    restart: unless-stopped
+    depends_on:
+      - wg-easy
+    network_mode: "service:wg-easy"
+    environment:
+      - RULES=wireguard
+    read_only: true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_ADMIN
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /run
     logging:
       driver: k8s-file
       options:

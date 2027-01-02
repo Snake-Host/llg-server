@@ -20,6 +20,7 @@ The client connects its UDPspeeder tiers to this server on UDP ports `33820`–`
       - T6 `33826` `1:100`
       - T7 `33827` `1:200`
   - **iperf3** (`llg-iperf3`) — non-root, read-only `iperf 3.22.2` server sharing `wg-easy`'s network namespace, listening on TCP/UDP `5201`. It is reachable publicly at `VPS_PUBLIC_IP:5201` (for Direct benchmarks) and through WireGuard at the server's WireGuard address `:5201` (for Via LLG benchmarks; the deployed stack uses `10.6.0.1:5201`). Open **TCP 5201 and UDP 5201 inbound** on the cloud provider's firewall for direct tests; no extra public port is needed for tunnel tests. Update `llg-server` and the LLG client together so the endpoint and benchmark feature match.
+  - **limiter-udpspeeder** / **limiter-wireguard** (`llg-limiter-udpspeeder`, `llg-limiter-wireguard`) — tiny nftables sidecars sharing the `udpspeeder` and `wg-easy` network namespaces. They enforce **100 Mbps per outer client flow in each direction (upload and download separately)** on UDP `33820`–`33827`, UDP `51820`, and TCP/UDP `5201`. The limit counts outer IP packet bytes, including WireGuard, UDPspeeder FEC recovery packets, and UDP/IP headers, and applies per client endpoint (`IP:port`), so multiple clients behind one NAT remain distinct. Each sidecar has only `NET_ADMIN`, is read-only, publishes no ports, and keeps its rules in the kernel table `inet llg_limit`; idle meter entries expire after 5 minutes. This is not an aggregate cap across multiple simultaneous outer connections from one device, and it does not limit non-LLG services (npm/Grafana/SSH).
   - **exporter** (`llg-exporter`) — reads UDPspeeder stats from `./monitoring/data/udpspeeder-stats` (read-only) and wg-easy's metrics, then exposes Prometheus metrics internally on `:9101`.
   - **node-exporter** (`llg-node-exporter`) — runs in the host network namespace so host network counters are real, but binds only to the internal monitoring gateway `10.89.2.1:9100` (not published publicly).
   - **cadvisor** (`llg-cadvisor`) — cAdvisor instance for essential 1s per-container CPU/memory/network metrics via the rootful Podman socket; disk/filesystem and other expensive metric groups are disabled for CPU. Internal-only on the `monitoring` network.
@@ -42,6 +43,19 @@ The client connects its UDPspeeder tiers to this server on UDP ports `33820`–`
 - The `wg-easy` database hooks apply MASQUERADE on all outbound interfaces except `wg0` (`! -o wg0`), and `entrypoint.sh` prefers the proxy-network default route. This avoids depending on container interface naming or route ordering.
 - `proxy` is a compose-managed bridge network (`losslessgaming_proxy`) shared by `npm`, `wg-easy`, `exporter`, and `grafana`; there is no separate `/opt/admin` stack to start first. Access the npm admin UI through `127.0.0.1:81` (for example via an SSH tunnel).
 - Keep your own backups of server WireGuard state, `.env`, `npm-data/`, and `npm-letsencrypt/`; never store backups in this repository.
+
+## Per-client 100 Mbps cap (`llg-limiter-*`)
+
+The two limiter sidecars install static nftables rules in their shared network namespaces:
+
+- `llg-limiter-udpspeeder` meters outer UDPspeeder uploads (`dport 33820–33827`) and downloads (`sport 33820–33827`) per client endpoint.
+- `llg-limiter-wireguard` meters outer direct-WireGuard UDP (`51820`) and benchmark TCP/UDP `5201`, per client endpoint.
+- Both directions are capped independently at `12500000 bytes/second` (100 Mbps) of IP packet bytes, which includes FEC recovery packets and WireGuard/UDP/IP overhead.
+- Meter entries expire after 5 minutes of inactivity. Check loaded rules and counters with:
+  ```bash
+  podman exec llg-limiter-udpspeeder nft list table inet llg_limit
+  podman exec llg-limiter-wireguard nft list table inet llg_limit
+  ```
 
 ## Recreating on a VPS
 
