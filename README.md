@@ -7,8 +7,8 @@ The client connects its UDPspeeder tiers to this server on UDP ports `33820`–`
 ## Layout (on the VPS: `/opt/llg-server`)
 
 - `docker-compose.yml` — single compose file (`name: LossLessGaming`) with the core and monitoring services:
-  - **npm** — nginx-proxy-manager (`jc21/nginx-proxy-manager:2.17.1`) publishing HTTP `80`, HTTPS `443`, and the admin UI on `127.0.0.1:81`; persistent state lives in gitignored `./npm-data` and `./npm-letsencrypt`. It shares the compose-managed `proxy` network with `wg-easy` and `grafana`.
-  - **wg-easy** — publishes UDP `51820:51820/udp` on the host for direct WireGuard tunnels, listens on the internal `losslessgaming_wg` network (`10.42.42.42:51820`), and uses the compose-managed `proxy` network for its admin UI. Set `ListenPort = 51820` in its persistent `wg0.conf`.
+  - **npm** — nginx-proxy-manager (`jc21/nginx-proxy-manager:2.17.1`) publishing HTTP `80`, HTTPS `443`, and the admin UI on `127.0.0.1:81`; persistent state lives in gitignored `./npm-data` and `./npm-letsencrypt`. It shares the compose-managed `wg` core network with `wg-easy` and `grafana`.
+  - **wg-easy** — publishes UDP `51820:51820/udp` on the host for direct WireGuard tunnels, listens on the internal `losslessgaming_wg` core network (`10.42.42.42:51820`), which also carries its admin UI and VPN egress. Set `ListenPort = 51820` in its persistent `wg0.conf`.
   - **udpspeeder** — publishes UDP `33820`–`33827` and forwards internally to `10.42.42.42:51820`. It writes per-connection stats snapshots to the `./monitoring/data/udpspeeder-stats` bind mount. Each `speederv2` instance runs with `--disable-obscure --disable-checksum`; `--disable-checksum` must match the LLG client (which also passes it) to save CPU/bandwidth, while WireGuard still authenticates the tunneled traffic.
     - Tiers in the single container (tmux session `udpspeeder`, windows T0–T7; the LLG client selects the same UDP ports as S0–S7):
       - T0 `33820` `1:0`
@@ -19,29 +19,29 @@ The client connects its UDPspeeder tiers to this server on UDP ports `33820`–`
       - T5 `33825` `1:49`
       - T6 `33826` `1:99`
       - T7 `33827` `1:199`
-  - **iperf3** (`llg-iperf3`) — non-root, read-only `iperf 3.22.2` service sharing `wg-easy`'s network namespace. It runs two listeners on TCP/UDP `5201`: one bound to `10.42.42.42` for the published/public Direct path and one bound to the WireGuard server address (`10.6.0.1` in the deployed stack) for Via LLG. Binding each address avoids the multi-homed UDP reply-source mismatch and makes both paths reachable at `5201`. Open **TCP 5201 and UDP 5201 inbound** on the cloud provider's firewall for direct tests; no extra public port is needed for tunnel tests. Update `llg-server` and the LLG client together so the endpoint and benchmark feature match.
+  - **iperf3** (`llg-iperf3`) — non-root, read-only `iperf 3.22.2` service sharing `wg-easy`'s single-homed network namespace, listening on TCP/UDP `5201`. It is reachable publicly via the published port (Direct) and through WireGuard at the server's WireGuard address (Via LLG). Open **TCP 5201 and UDP 5201 inbound** on the cloud provider's firewall for direct tests; no extra public port is needed for tunnel tests. Update `llg-server` and the LLG client together so the endpoint and benchmark feature match.
   - **limiter-udpspeeder** / **limiter-wireguard** (`llg-limiter-udpspeeder`, `llg-limiter-wireguard`) — tiny nftables sidecars sharing the `udpspeeder` and `wg-easy` network namespaces. They enforce **100 Mbps per outer client flow in each direction (upload and download separately)** on UDP `33820`–`33827`, UDP `51820`, and TCP/UDP `5201`. The limit counts outer IP packet bytes, including WireGuard, UDPspeeder FEC recovery packets, and UDP/IP headers, and applies per client endpoint (`IP:port`), so multiple clients behind one NAT remain distinct. Each sidecar has only `NET_ADMIN`, is read-only, publishes no ports, and keeps its rules in the kernel table `inet llg_limit`; idle meter entries expire after 5 minutes. This is not an aggregate cap across multiple simultaneous outer connections from one device, and it does not limit non-LLG services (npm/Grafana/SSH).
   - **exporter** (`llg-exporter`) — reads UDPspeeder stats from `./monitoring/data/udpspeeder-stats` (read-only) and wg-easy's metrics, then exposes Prometheus metrics internally on `:9101`.
   - **node-exporter** (`llg-node-exporter`) — runs in the host network namespace so host network counters are real, but binds only to the internal monitoring gateway `10.89.2.1:9100` (not published publicly).
   - **cadvisor** (`llg-cadvisor`) — cAdvisor instance for essential 1s per-container CPU/memory/network metrics via the rootful Podman socket; disk/filesystem and other expensive metric groups are disabled for CPU. Internal-only on the `monitoring` network.
   - **prometheus** — scrapes `llg-exporter`, essential host metrics (CPU, RAM, NET, load), and essential container metrics every 1s; selected remaining host metrics (filesystem) every 60s. Stores history in `./monitoring/data/prometheus` with **35-day retention**.
-  - **grafana** — serves the provisioned dashboards (`LLG Client Usage`, `LLG Client Monthly`, `LLG Host`, `LLG Containers`) on `:3000` over the `monitoring` and `proxy` networks, with data in `./monitoring/data/grafana`.
+  - **grafana** — serves the provisioned dashboards (`LLG Client Usage`, `LLG Client Monthly`, `LLG Host`, `LLG Containers`) on `:3000` over the `monitoring` and `wg` core networks, with data in `./monitoring/data/grafana`.
 - Persistent monitoring data uses local bind mounts under `monitoring/data/` (gitignored): `udpspeeder-stats` (shared UDPspeeder stats snapshots), `prometheus` (Prometheus time-series data), and `grafana` (Grafana state). Run `sudo ./monitoring/prepare-data-dirs.sh` once (or use `svc-start.sh` as root) to create them with the ownership each container expects.
 - `udpspeeder/` — Dockerfile, container entrypoint, tmux config, stats patch, and the UDPspeeder source tarball.
 - `monitoring/exporter/` — Go exporter source and Dockerfile; joins wg-easy client identity with UDPspeeder counters and exposes Prometheus metrics.
 - `monitoring/prometheus/` — Prometheus configuration (`prometheus.yml`).
 - `monitoring/grafana/` — Grafana provisioning (datasource and dashboard provider) and the `llg-client-usage`, `llg-client-monthly`, `llg-host`, and `llg-containers` dashboard JSON files.
 - `wg-easy/etc_wireguard/` — persistent WireGuard config/database (`wg0.conf`, `wg-easy.db`; generated on the VPS, contains private keys — keep secret and never commit).
-- `wg-easy/entrypoint.sh` — container entrypoint wrapper that prefers the proxy/admin network route for VPN egress regardless of interface ordering.
+- `wg-easy/entrypoint.sh` — thin entrypoint wrapper around the upstream wg-easy process.
 - `.env.example` — tracked template for monitoring secrets; the gitignored `.env` holds the real values on the VPS.
 - `generate-env.sh` — creates `.env` if needed and generates any missing/empty/`change-me` value for `WG_EASY_METRICS_TOKEN`, `GRAFANA_ADMIN_USER` (default `admin`), and `GRAFANA_ADMIN_PASSWORD`; existing values are preserved. Writes `.env` with mode `0600`.
 - `svc-start.sh` — VPS startup helper (run as root). Generates missing `.env` secrets, prepares binding data directories, grants `LLG_USER` (default `snake`, set empty to disable) ACL access to the Podman socket and `wg-easy/etc_wireguard/`, and starts the Compose stack.
 
 ## Network / NAT notes
 
-- `wg-easy` runs kernel WireGuard and mounts `losslessgaming_wg` at static `10.42.42.42` plus the compose-managed `proxy` network for the admin UI. Its kernel `wg0` MTU is set to **1400** (instead of 1420) to leave room for UDPspeeder encapsulation over a 1492-byte path.
-- The `wg-easy` database hooks apply MASQUERADE on all outbound interfaces except `wg0` (`! -o wg0`), and `entrypoint.sh` prefers the proxy-network default route. This avoids depending on container interface naming or route ordering.
-- `proxy` is a compose-managed bridge network (`losslessgaming_proxy`) shared by `npm`, `wg-easy`, `exporter`, and `grafana`; there is no separate `/opt/admin` stack to start first. Access the npm admin UI through `127.0.0.1:81` (for example via an SSH tunnel).
+- `wg-easy` is single-homed on the compose-managed `wg` core bridge (`losslessgaming_wg`, `10.42.42.0/24`) at static `10.42.42.42`. That network carries UDPspeeder forwarding, the admin UI, `npm`/`exporter`/`grafana` reachability, and VPN egress; `wg-easy` no longer joins a separate proxy network. Its kernel `wg0` MTU is set to **1400** (instead of 1420) to leave room for UDPspeeder encapsulation over a 1492-byte path, and `wg0` uses the separate `10.6.0.1/24` tunnel subnet so the bridge gateway `10.42.42.1` is not shadowed.
+- The `wg-easy` database hooks apply MASQUERADE on all outbound interfaces except `wg0` (`! -o wg0`).
+- The `monitoring` bridge (`10.89.2.0/24`) stays internal-only for Prometheus/cAdvisor/Grafana/exporter/node-exporter traffic. Access the npm admin UI through `127.0.0.1:81` (for example via an SSH tunnel).
 - Keep your own backups of server WireGuard state, `.env`, `npm-data/`, and `npm-letsencrypt/`; never store backups in this repository.
 
 ## Per-client 100 Mbps cap (`llg-limiter-*`)
@@ -129,7 +129,7 @@ Resource notes on the current 1-vCPU / 1 GB VPS after CPU trimming: Prometheus ~
    - Counters measure UDP payload bytes only, not outer IP/UDP headers.
 6. **Monthly totals.** The dashboard defaults to the current calendar month; Prometheus retains 35 days, so current-month totals work but historical months older than 35 days are not available.
 7. **Best-effort accounting.** Exporter state is in-memory only. Small gaps are possible during an exporter or UDPspeeder outage or restart, and totals are not durable across outages.
-8. **Security.** Prometheus, the exporter, `node_exporter`, and `cAdvisor` are internal-only and publish no host ports. Grafana requires login and is reachable only through the `proxy` network (nginx-proxy-manager).
+8. **Security.** Prometheus, the exporter, `node_exporter`, and `cAdvisor` are internal-only and publish no host ports. Grafana requires login and is reachable only through the `wg` core network (nginx-proxy-manager).
 9. **Post-deploy check.**
    - Open Prometheus internally (for example `podman exec llg-prometheus wget -qO- 'http://localhost:9090/api/v1/targets'`) and confirm `llg-exporter`, `node-exporter-fast`, `node-exporter-slow`, and `cadvisor-fast` are **up**.
    - Confirm the **LLG Host** and **LLG Containers** dashboards are populated, and **LLG Client Usage** still refreshes every 1s with bits/s live graphs.

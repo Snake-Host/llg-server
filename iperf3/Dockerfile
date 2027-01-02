@@ -19,9 +19,7 @@ RUN groupadd --gid 10002 iperf3 \
     && useradd --uid 10002 --gid 10002 --no-create-home --home-dir /home/iperf3 --shell /usr/sbin/nologin iperf3
 
 COPY --from=build /usr/local/bin/iperf3 /usr/local/bin/iperf3
-COPY container-start.sh /usr/local/bin/iperf3-entrypoint.sh
-RUN chmod 0755 /usr/local/bin/iperf3-entrypoint.sh
 
 USER iperf3
 
-ENTRYPOINT ["/usr/local/bin/iperf3-entrypoint.sh"]
+ENTRYPOINT ["/usr/local/bin/iperf3"]

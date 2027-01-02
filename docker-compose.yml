@@ -15,7 +15,7 @@ services:
       - ./npm-data:/data
       - ./npm-letsencrypt:/etc/letsencrypt
     networks:
-      proxy:
+      wg:
 
   wg-easy:
     image: ghcr.io/wg-easy/wg-easy:15
@@ -27,7 +27,6 @@ services:
       wg:
         ipv4_address: 10.42.42.42
         ipv6_address: fdcc:ad94:bacf:61a3::2a
-      proxy:
     volumes:
       - ./wg-easy/etc_wireguard:/etc/wireguard
       - ./wg-easy/entrypoint.sh:/usr/local/bin/llg-entrypoint.sh:ro
@@ -115,11 +114,12 @@ services:
     read_only: true
     cap_drop:
       - ALL
-    environment:
-      - IPERF3_PUBLIC_BIND=10.42.42.42
-      - IPERF3_TUNNEL_BIND=10.6.0.1
-      - IPERF3_PORT=5201
-      - IPERF3_BITRATE_LIMIT=1G
+    command:
+      - "-s"
+      - "-p"
+      - "5201"
+      - "--server-bitrate-limit"
+      - "1G"
     logging:
       driver: k8s-file
       options:
@@ -170,7 +170,7 @@ services:
     volumes:
       - ./monitoring/data/udpspeeder-stats:/run/udpspeeder:ro
     networks:
-      - proxy
+      - wg
       - monitoring
 
   node-exporter:
@@ -246,11 +246,9 @@ services:
       - ./monitoring/data/grafana:/var/lib/grafana
     networks:
       - monitoring
-      - proxy
+      - wg
 
 networks:
-  proxy:
-    driver: bridge
   monitoring:
     driver: bridge
     ipam:
