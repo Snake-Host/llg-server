@@ -115,8 +115,6 @@ services:
     read_only: true
     cap_drop:
       - ALL
-    security_opt:
-      - no-new-privileges:true
     environment:
       - IPERF3_PUBLIC_BIND=10.42.42.42
       - IPERF3_TUNNEL_BIND=10.6.0.1
